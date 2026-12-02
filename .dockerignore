@@ -1,0 +1,10 @@
+.git
+.idea
+.vscode
+.mvn
+target
+*.log
+.env
+.env.*
+HELP.md
+docs
