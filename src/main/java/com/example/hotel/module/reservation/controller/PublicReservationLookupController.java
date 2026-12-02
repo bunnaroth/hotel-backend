@@ -1,5 +1,6 @@
 package com.example.hotel.module.reservation.controller;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -40,17 +41,16 @@ public class PublicReservationLookupController {
 	@PostMapping
 	@Operation(
 			summary = "Request a lookup verification code",
-			description = "Sends a one-time email verification code when the booking reference and primary guest email match. The same 202 acknowledgement is returned for matching and non-matching details to prevent booking enumeration. Response is not cacheable.")
+			description = "Sends a one-time email verification code when the email belongs to one or more reservations. The same 202 acknowledgement is returned for matching and non-matching addresses to prevent account enumeration. Response is not cacheable.")
 	@ApiResponses({
 			@ApiResponse(responseCode = "202", description = "Code request acknowledged"),
-			@ApiResponse(responseCode = "400", description = "Invalid booking reference or email"),
+			@ApiResponse(responseCode = "400", description = "Invalid email address"),
 			@ApiResponse(responseCode = "429", description = "Lookup rate limit exceeded")
 	})
 	public ResponseEntity<ReservationLookupChallengeResponse> requestCode(
 			@Valid @RequestBody ReservationLookupRequest request,
 			HttpServletRequest httpRequest) {
 		ReservationLookupChallengeResponse response = reservationLookupService.requestCode(
-				request.bookingReference(),
 				request.email(),
 				httpRequest.getRemoteAddr());
 		return ResponseEntity.accepted()
@@ -61,18 +61,18 @@ public class PublicReservationLookupController {
 	@PostMapping("/{challengeId}/verify")
 	@Operation(
 			summary = "Verify a lookup code",
-			description = "Verifies the emailed one-time code and returns the public reservation summary. Codes expire and have limited attempts. Response is not cacheable.")
+			description = "Verifies the emailed one-time code and returns all public reservation summaries for that email. Codes expire and have limited attempts. Response is not cacheable.")
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "Code verified"),
 			@ApiResponse(responseCode = "400", description = "Code is invalid, expired, or exhausted"),
 			@ApiResponse(responseCode = "429", description = "Lookup rate limit exceeded")
 	})
-	public ResponseEntity<ReservationLookupResponse> verifyCode(
+	public ResponseEntity<List<ReservationLookupResponse>> verifyCode(
 			@PathVariable UUID challengeId,
 			@Valid @RequestBody ReservationLookupCodeRequest request) {
 		return ResponseEntity.ok()
 				.cacheControl(CacheControl.noStore())
-				.body(reservationLookupService.verifyCode(challengeId, request.code()));
+				.body(reservationLookupService.verifyCode(challengeId, request.email(), request.code()));
 	}
 
 	@ExceptionHandler(InvalidReservationLookupException.class)

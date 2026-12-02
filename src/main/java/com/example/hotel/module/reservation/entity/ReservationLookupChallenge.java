@@ -77,4 +77,8 @@ public class ReservationLookupChallenge {
 	public String getCodeHash() {
 		return codeHash;
 	}
+
+	public String getLookupHash() {
+		return lookupHash;
+	}
 }

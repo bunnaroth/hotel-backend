@@ -22,8 +22,7 @@ public class StripeSdkGateway implements StripeGateway {
 	public CheckoutSession createCheckoutSession(CheckoutRequest request, String secretKey, String idempotencyKey) {
 		SessionCreateParams.LineItem.PriceData.ProductData product =
 				SessionCreateParams.LineItem.PriceData.ProductData.builder()
-						.setName("Hotel reservation " + request.bookingReference())
-						.setDescription("Stay from " + request.checkInDate() + " to " + request.checkOutDate())
+						.setName("Hotel stay")
 						.build();
 		SessionCreateParams.LineItem.PriceData price =
 				SessionCreateParams.LineItem.PriceData.builder()

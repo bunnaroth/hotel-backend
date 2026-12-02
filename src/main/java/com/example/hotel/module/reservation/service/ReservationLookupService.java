@@ -89,13 +89,11 @@ public class ReservationLookupService {
 
 	@Transactional
 	public ReservationLookupChallengeResponse requestCode(
-			String bookingReference,
 			String email,
 			String clientIp) {
-		String normalizedReference = bookingReference.trim().toUpperCase(Locale.ROOT);
 		String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
 		Instant now = Instant.now();
-		String lookupHash = hmac("lookup:" + normalizedReference + "\n" + normalizedEmail);
+		String lookupHash = hmac("lookup:" + normalizedEmail);
 		String clientIpHash = hmac("client-ip:" + clientIp);
 		Instant rateLimitWindowStart = now.minus(RATE_LIMIT_WINDOW);
 
@@ -108,26 +106,23 @@ public class ReservationLookupService {
 
 		UUID challengeId = UUID.randomUUID();
 		String code = String.format(Locale.ROOT, "%08d", RANDOM.nextInt(100_000_000));
-		Reservation reservation = reservationRepository
-				.findForPublicLookup(normalizedReference, normalizedEmail)
-				.orElse(null);
 		ReservationLookupChallenge challenge = new ReservationLookupChallenge(
 				challengeId,
-				reservation == null ? null : reservation.getId(),
+				null,
 				lookupHash,
 				clientIpHash,
 				hmac(codeHashInput(challengeId, code)),
 				now.plus(CODE_TTL));
 		challengeRepository.save(challenge);
 
-		if (reservation != null) {
+		if (reservationRepository.existsByPrimaryGuest_EmailIgnoreCase(normalizedEmail)) {
 			sendCode(normalizedEmail, challenge, code);
 		}
 		return new ReservationLookupChallengeResponse(challengeId, REQUEST_MESSAGE);
 	}
 
 	@Transactional(noRollbackFor = InvalidReservationLookupException.class)
-	public ReservationLookupResponse verifyCode(UUID challengeId, String code) {
+	public List<ReservationLookupResponse> verifyCode(UUID challengeId, String email, String code) {
 		Instant now = Instant.now();
 		ReservationLookupChallenge challenge = challengeRepository.findByIdForUpdate(challengeId)
 				.orElseThrow(InvalidReservationLookupException::new);
@@ -135,18 +130,29 @@ public class ReservationLookupService {
 			throw new InvalidReservationLookupException();
 		}
 
+		String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
+		String candidateLookupHash = hmac("lookup:" + normalizedEmail);
 		String candidateHash = hmac(codeHashInput(challengeId, code));
+		boolean emailMatches = MessageDigest.isEqual(
+				challenge.getLookupHash().getBytes(StandardCharsets.US_ASCII),
+				candidateLookupHash.getBytes(StandardCharsets.US_ASCII));
 		boolean codeMatches = MessageDigest.isEqual(
 				challenge.getCodeHash().getBytes(StandardCharsets.US_ASCII),
 				candidateHash.getBytes(StandardCharsets.US_ASCII));
-		if (!codeMatches || challenge.getReservationId() == null) {
+		if (!codeMatches || !emailMatches) {
 			challenge.recordFailedAttempt();
 			throw new InvalidReservationLookupException();
 		}
 
 		challenge.consume(now);
-		Reservation reservation = reservationRepository.findById(challenge.getReservationId())
-				.orElseThrow(InvalidReservationLookupException::new);
+		List<Reservation> reservations = reservationRepository.findAllForPublicLookupByEmail(normalizedEmail);
+		if (reservations.isEmpty()) {
+			throw new InvalidReservationLookupException();
+		}
+		return reservations.stream().map(this::toLookupResponse).toList();
+	}
+
+	private ReservationLookupResponse toLookupResponse(Reservation reservation) {
 		List<RoomAllocation> allocations = roomAllocationRepository.findAllByReservation_Id(reservation.getId());
 		Map<String, ReservationLookupRoomResponse> roomSummaries = new LinkedHashMap<>();
 		for (RoomAllocation allocation : allocations) {
@@ -195,6 +201,12 @@ public class ReservationLookupService {
 			String email,
 			ReservationLookupChallenge challenge,
 			String code) {
+		if (senderAddress == null || senderAddress.isBlank()) {
+			challenge.consume(Instant.now());
+			LOGGER.error("Cannot send reservation lookup email: sender address is not configured");
+			return;
+		}
+
 		SimpleMailMessage message = new SimpleMailMessage();
 		message.setFrom(senderAddress);
 		message.setTo(email);
@@ -210,8 +222,7 @@ public class ReservationLookupService {
 			mailSender.send(message);
 		} catch (MailException exception) {
 			challenge.consume(Instant.now());
-			LOGGER.error("Unable to send reservation lookup email ({}).",
-					exception.getClass().getSimpleName());
+			LOGGER.error("Unable to send reservation lookup email.", exception);
 		}
 	}
 

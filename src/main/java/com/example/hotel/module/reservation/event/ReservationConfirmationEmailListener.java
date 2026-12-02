@@ -59,9 +59,9 @@ public class ReservationConfirmationEmailListener {
 		try {
 			mailSender.send(message);
 		} catch (MailException exception) {
-			LOGGER.error("Unable to send reservation confirmation email for {} ({}).",
+			LOGGER.error("Unable to send reservation confirmation email for {}.",
 					event.bookingReference(),
-					exception.getClass().getSimpleName());
+					exception);
 		}
 	}
 }

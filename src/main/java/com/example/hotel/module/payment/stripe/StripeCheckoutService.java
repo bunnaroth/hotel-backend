@@ -170,7 +170,6 @@ public class StripeCheckoutService {
 		Reservation reservation = payment.getReservation();
 		return new StripeCheckoutStatusResponse(
 				reservation.getId(),
-				reservation.getBookingReference(),
 				reservation.getStatus(),
 				payment.getStatus());
 	}

@@ -17,6 +17,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
 
 	boolean existsByBookingReference(String bookingReference);
 
+	boolean existsByPrimaryGuest_EmailIgnoreCase(String email);
+
 	List<Reservation> findTop100ByStatusAndExpiresAtLessThanEqualOrderByExpiresAtAsc(
 			ReservationStatus status,
 			Instant now);
@@ -29,10 +31,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
 			select reservation
 			from Reservation reservation
 			join fetch reservation.primaryGuest guest
-			where lower(reservation.bookingReference) = lower(:bookingReference)
-				and lower(guest.email) = lower(:email)
+			where lower(guest.email) = lower(:email)
+			order by reservation.createdAt desc
 			""")
-	Optional<Reservation> findForPublicLookup(
-			@Param("bookingReference") String bookingReference,
-			@Param("email") String email);
+	List<Reservation> findAllForPublicLookupByEmail(@Param("email") String email);
 }
